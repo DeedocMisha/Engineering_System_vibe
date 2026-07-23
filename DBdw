@@ -1,0 +1,347 @@
+
+# 🧠 1. Общий принцип хранения
+
+```
+                 ┌────────────────────┐
+                 │   PostgreSQL       │
+                 └────────┬───────────┘
+                          │
+                          │
+                          ↓
+                 ┌────────────────────┐
+                 │   Vector DB        │
+                 └────────┬───────────┘
+                          │
+                          ↓
+                 ┌────────────────────┐
+                 │      Redis         │
+                 └────────────────────┘
+```
+
+---
+
+# 🗄️ 2. PostgreSQL (основная БД)
+
+## 🎯 Назначение
+
+  * метаданные документов
+  * контроль версий
+  * пользователи / сессии
+  * логика агентов
+  * трассировки (частично)
+
+  ---
+
+  ## 📦 Основные таблицы
+
+      ### 1. `documents`
+
+      > логическая сущность документа
+
+      | поле         | тип       | описание         |
+      | ------------ | --------- | ---------------- |
+      | id           | uuid      | primary key      |
+      | source       | text      | pdf / url / repo |
+      | title        | text      | название         |
+      | content_hash | text      | для дедупликации |
+      | created_at   | timestamp |                  |
+      | updated_at   | timestamp |                  |
+
+      ---
+
+      ### 2. `document_chunks`
+
+      > чанки после парсинга
+
+      | поле         | тип   |                  |
+      | ------------ | ----- | ---------------- |
+      | id           | uuid  |                  |
+      | document_id  | uuid  |                  |
+      | chunk_index  | int   |                  |
+      | content      | text  |                  |
+      | token_count  | int   |                  |
+      | embedding_id | text  | (id в vector DB) |
+      | metadata     | jsonb |                  |
+
+  📌 важно:
+
+  * **content хранится тут (не в Redis!)**
+  * Redis — не для long-term
+
+  ---   
+
+  ### 3. `embeddings_metadata`
+
+  > связь с vector DB
+
+  | поле         | тип       |
+  | ------------ | --------- |
+  | id           | uuid      |
+  | chunk_id     | uuid      |
+  | vector_db_id | text      |
+  | model        | text      |
+  | created_at   | timestamp |
+
+  ---
+
+  ### 4. `rag_queries`
+
+  > лог запросов
+
+  | поле             | тип       |
+  | ---------------- | --------- |
+  | id               | uuid      |
+  | user_id          | uuid      |
+  | query            | text      |
+  | query_hash       | text      |
+  | embedding_cached | boolean   |
+  | created_at       | timestamp |
+
+  ---
+
+  ### 5. `rag_results`
+
+  > что вернул retrieval
+
+  | поле         | тип   |
+  | ------------ | ----- |
+  | id           | uuid  |
+  | query_id     | uuid  |
+  | chunk_id     | uuid  |
+  | score        | float |
+  | rerank_score | float |
+
+  ---
+
+  ### 6. `agent_runs`
+
+  > выполнение reasoning loop
+
+  | поле       | тип       |
+  | ---------- | --------- |
+  | id         | uuid      |
+  | user_id    | uuid      |
+  | status     | text      |
+  | plan       | jsonb     |
+  | result     | jsonb     |
+  | created_at | timestamp |
+
+  ---
+
+  ### 7. `agent_steps`
+
+  > шаги агента (очень важно для дебага)
+
+  | поле       | тип   |                                 |
+  | ---------- | ----- | ------------------------------- |
+  | id         | uuid  |                                 |
+  | run_id     | uuid  |                                 |
+  | step_type  | text  | (plan/search/generate/validate) |
+  | input      | jsonb |                                 |
+  | output     | jsonb |                                 |
+  | latency_ms | int   |                                 |
+
+  ---
+
+  ### 8. `sessions`
+
+  | поле       | тип       |
+  | ---------- | --------- |
+  | id         | uuid      |
+  | user_id    | uuid      |
+  | started_at | timestamp |
+
+  ---
+
+---
+
+    # ⚡ 3. Redis (кэш + runtime state)
+
+    ## 🎯 Назначение
+
+  Быстрый доступ, короткое TTL
+  Повторяющиеся запросы
+  Временные vs постоянные чаты
+  Постоянные данные
+  Временное состояние
+  Счетчики, TTL
+  Реалтайм события
+  Долгосрочное хранение
+  Временные сессии
+
+  ## 🧩 Структуры ключей
+
+  ---
+
+  ## 1. 🧠 Embedding cache
+
+  ```
+  emb:{model}:{hash} → vector
+  TTL: 1–24h
+  ```
+  ы
+  ---
+
+  ## 2. 🔍 Query cache (RAG results)
+
+  ```
+  rag:{query_hash} → [chunk_ids]
+  TTL: 5–30 min
+  ```
+
+  ---
+
+  ## 3. 💬 Conversation memory
+
+  ```
+  conv:{userId}:{sessionId} → LIST
+  ```
+
+  формат:
+
+  ```
+  [
+    { role: "user", content: "..." },
+    { role: "assistant", content: "..." }
+  ]
+  ```
+
+📌 лучше:
+
+* хранить **последние N сообщений**
+* старое → summary
+
+---
+
+## 4. 🧠 Summary memory
+
+```
+summary:{sessionId} → text
+```
+
+---
+
+## 5. ⚙️ Agent state (runtime)
+
+```
+agent:{runId}:state → JSON
+TTL: 10–60 min
+```
+
+пример:
+
+```
+{
+  step: "search",
+  iteration: 2,
+  collected_docs: [...]
+}
+```
+
+---
+
+## 6. 🚀 Tool cache
+
+```
+tool:{toolName}:{input_hash} → result
+```
+
+---
+
+## 7. ⏱ Rate limiting
+
+```
+rate:{userId} → counter
+```
+
+---
+
+## 8. 📡 Pub/Sub (multi-agent)
+
+каналы:
+
+```
+agent:events
+agent:tasks
+```
+
+---
+
+# 🧭 4. Vector DB (Qdrant / Pinecone)
+
+## 🎯 Назначение
+
+* хранение embeddings
+* быстрый similarity search
+
+---
+
+## 📦 Структура коллекции
+
+### Collection: `documents`
+
+```json
+{
+  "id": "chunk_id",
+  "vector": [...],
+  "payload": {
+    "document_id": "...",
+    "content": "...",
+    "chunk_index": 1,
+    "tags": ["nestjs", "ddd"],
+    "source": "pdf"
+  }
+}
+```
+
+---
+
+## 🔍 Индексы
+
+* HNSW (по умолчанию)
+* фильтры по:
+
+  * `tags`
+  * `source`
+  * `document_id`
+
+---
+
+
+# ⚠️ 6. Критические архитектурные решения
+
+## 1. ❗ Redis НЕ хранит источник истины
+
+* только cache / ephemeral state
+
+---
+
+## 2. ❗ Vector DB НЕ хранит бизнес-логику
+
+* только embeddings + payload
+
+---
+
+## 3. ❗ PostgreSQL = источник истины
+
+* всё важное должно быть там
+
+---
+
+## 4. ❗ Детерминированные ключи
+
+* hash(query)
+* hash(text)
+
+---
+
+## 5. ❗ Разделение read/write путей
+
+* ingestion pipeline ≠ query pipeline
+
+---
+
+# 🎯 Ключевая идея
+* PostgreSQL → **история и контроль**
+* Redis → **скорость и состояние**
+* Vector DB → **интеллект поиска**

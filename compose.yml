@@ -1,0 +1,174 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: postgres
+    environment:
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_DB: ${DB_NAME:-rag_db}
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./DB/postgres:/var/lib/postgresql/data
+      - ./DB/init:/docker-entrypoint-initdb.d
+    networks:
+      - agent-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    container_name: redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - ./DB/redis:/data
+    command: redis-server --appendonly yes --maxmemory 512mb --maxmemory-policy allkeys-lru
+    networks:
+      - agent-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - ./DB/qdrant:/qdrant/storage
+    environment:
+      - QDRANT__SERVICE__GRPC_PORT=6334
+      - QDRANT__LOG_LEVEL=INFO
+    networks:
+      - agent-network
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ollama
+    ports:
+      - "11434:11434"
+    restart: unless-stopped
+    runtime: nvidia
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility,video
+    volumes:
+      - ./DB/ollama:/root/.ollama
+      - ./ollama-init.sh:/ollama-init.sh
+    entrypoint: ["/bin/sh", "-c"]
+    command: >
+      "ollama serve &
+      SERVER_PID=$!;
+      sleep 10;
+      for i in $(seq 1 30); do
+        if curl -s http://localhost:11434/api/tags > /dev/null 2>&1; then
+          echo 'Ollama is ready';
+          break;
+        fi;
+        echo \"Waiting for Ollama... attempt $i/30\";
+        sleep 2;
+      done;
+      chmod +x /ollama-init.sh;
+      /ollama-init.sh;
+      wait $SERVER_PID"
+    networks:
+      - agent-network
+
+  app:
+    build: .
+    container_name: app
+    ports:
+      - "3000:3000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/rag_db?schema=public
+      - REDIS_URL=redis://redis:6379
+      - QDRANT_URL=http://qdrant:6333
+      - OLLAMA_URL=http://ollama:11434
+      - PORT=3000
+      - FRONTEND_URL=http://frontend:5173  # добавлено
+    depends_on:
+      - postgres
+      - redis
+      - qdrant
+      - ollama
+      - python_app
+      - jaeger
+    networks:
+      - agent-network
+    restart: unless-stopped
+    volumes:
+      - ./uploads:/app/uploads
+
+  python_app:
+    build:
+      context: .
+      dockerfile: reranked.Dockerfile
+    container_name: python_ai_service
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres@postgres:5432/rag_db?schema=public
+      - REDIS_URL=redis://redis:6379
+      - QDRANT_URL=http://qdrant:6333
+      - OLLAMA_URL=http://ollama:11434
+      - PYTHON_ENV=production
+    volumes:
+      - ./src/modules/retrieval/services/python:/app
+      - ./uploads:/app/uploads
+      - ./DB:/DB
+    depends_on:
+      - postgres
+      - redis
+      - qdrant
+      - ollama
+    networks:
+      - agent-network
+    restart: unless-stopped
+    command: python reranker_service.py
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend.dockerfile
+    container_name: aichat_frontend
+    ports:
+      - "5173:5173"
+    environment:
+      - VITE_API_BASE_URL=http://localhost:3000
+      - NODE_ENV=development
+      - CHOKIDAR_USEPOLLING=true
+    depends_on:
+      - app
+    networks:
+      - agent-network
+    restart: unless-stopped
+    volumes:
+    - ./frontend:/app          # Монтируем ВСЮ папку frontend
+    - /app/node_modules            # НЕ монтируем node_modules из хоста
+
+  jaeger:
+    image: jaegertracing/all-in-one:latest
+    container_name: jaeger
+    ports:
+      - "16686:16686"
+      - "4318:4318"
+      - "4317:4317"
+    environment:
+      - COLLECTOR_OTLP_ENABLED=true
+    networks:
+      - agent-network
+    restart: unless-stopped
+
+networks:
+  agent-network:
+    driver: bridge

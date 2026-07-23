@@ -1,0 +1,29 @@
+Декоратор — это функция, которая вызывается NestJS автоматически перед вызовом метода контроллера. Ей передают HTTP запрос, она из него что-то достает, и это "что-то" подставляется в параметр метода.
+то есть чтобы requrst не присать если по простому тут Самый простой декоратор в мире
+typescript
+// common/decorators/current-user.decorator.ts
+import { createParamDecorator, ExecutionContext } from '@nestjs/common';
+
+export const CurrentUser = createParamDecorator(
+  (data: unknown, ctx: ExecutionContext) => {
+    const request = ctx.switchToHttp().getRequest();
+    return request.user;
+  }
+);
+Всё! Это полностью рабочий декоратор.
+
+📝 Как использовать
+typescript
+// modules/ingestion/ingestion.controller.ts
+import { Controller, Get } from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+
+@Controller('users')
+export class UserController {
+
+  @Get('me')
+  getMe(@CurrentUser() user: any) {
+    // user уже есть! NestJS сам подставил его из request.user
+    return { name: user.name, email: user.email };
+  }
+}

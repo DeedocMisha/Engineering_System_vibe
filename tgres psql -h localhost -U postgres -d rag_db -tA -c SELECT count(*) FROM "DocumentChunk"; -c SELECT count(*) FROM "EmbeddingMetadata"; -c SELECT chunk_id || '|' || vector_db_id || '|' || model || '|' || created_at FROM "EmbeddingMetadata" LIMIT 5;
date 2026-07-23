@@ -1,0 +1,9 @@
+               chunk_id               |                vector_db_id                |      model       |       created_at        
+--------------------------------------+--------------------------------------------+------------------+-------------------------
+ c75ab916-e1d7-09f5-637f-0cd92ee0afc7 | documents_c75ab916e1d709f5637f0cd92ee0afc7 | nomic-embed-text | 2026-04-17 11:33:18.268
+ 7430c072-c04f-2abd-eee8-757bc313b99e | documents_7430c072c04f2abdeee8757bc313b99e | nomic-embed-text | 2026-04-17 11:33:18.337
+ 1bb7051f-4f03-e962-6c89-264fe82e423d | documents_1bb7051f4f03e9626c89264fe82e423d | nomic-embed-text | 2026-04-17 11:33:18.355
+ cc382656-2e8a-6c66-e05d-70615d6ffaf8 | documents_cc3826562e8a6c66e05d70615d6ffaf8 | nomic-embed-text | 2026-04-17 11:33:18.371
+ 02915db8-5983-9646-6aa3-0faa7ef15c3b | documents_02915db8598396466aa30faa7ef15c3b | nomic-embed-text | 2026-04-17 11:33:18.388
+(5 rows)
+

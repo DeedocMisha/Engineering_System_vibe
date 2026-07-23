@@ -1,0 +1,15 @@
+{
+	"cSpell.language": "en,ru",
+	"codegraphy.physics.repelForce": 20,
+	"codegraphy.physics.centerForce": 0,
+	"codegraphy.physics.linkDistance": 30,
+	"codegraphy.physics.linkForce": 1,
+	"window.density.editorTabHeight": "compact",
+	"codegraphy.directionMode": "particles",
+	"codegraphy.bidirectionalEdges": "separate",
+	"codegraphy.showOrphans": true,
+	"codegraphy.showLabels": true,
+	"codegraphy.particleSize": 4,
+	"codegraphy.particleSpeed": 0.005,
+	"codegraphy.disabledPlugins": []
+}

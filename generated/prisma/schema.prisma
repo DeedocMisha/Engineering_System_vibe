@@ -1,0 +1,147 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+generator dto {
+  provider   = "node ./node_modules/@alexcatdad/prisma-dto-generator/dist/index.js"
+  output     = "../src/modules/ingestion/dto"
+  fileNaming = "kebab"
+}
+
+/// 1. Логическая сущность документа
+model Document {
+  id           String   @id @default(uuid()) @db.Uuid
+  source       String   @db.Text // pdf / url / repo
+  title        String   @db.Text
+  content_hash String   @unique @db.Text // для дедупликации
+  created_at   DateTime @default(now()) @db.Timestamp
+  updated_at   DateTime @updatedAt @db.Timestamp
+
+  chunks DocumentChunk[]
+
+  @@index([content_hash])
+  @@index([source])
+  @@index([created_at])
+}
+
+/// 2. Чанки после парсинга (content хранится ТОЛЬКО здесь!)
+model DocumentChunk {
+  id           String  @id @default(uuid()) @db.Uuid
+  document_id  String  @db.Uuid
+  chunk_index  Int
+  content      String  @db.Text // ⚠️ НЕ в Redis!
+  token_count  Int
+  embedding_id String? @db.Text // ID в векторной БД
+  metadata     Json?   @db.Json
+
+  created_at DateTime @default(now()) @db.Timestamp
+
+  document           Document           @relation(fields: [document_id], references: [id], onDelete: Cascade)
+  embedding_metadata EmbeddingMetadata?
+  rag_results        RagResult[]
+
+  @@unique([document_id, chunk_index])
+  @@index([document_id])
+  @@index([embedding_id])
+}
+
+/// 3. Связь с векторной БД
+model EmbeddingMetadata {
+  id           String   @id @default(uuid()) @db.Uuid
+  chunk_id     String   @unique @db.Uuid
+  vector_db_id String   @db.Text // ID в Qdrant/Pinecone
+  model        String   @db.Text // text-embedding-3-small и т.д.
+  created_at   DateTime @default(now()) @db.Timestamp
+
+  chunk DocumentChunk @relation(fields: [chunk_id], references: [id], onDelete: Cascade)
+
+  @@index([vector_db_id])
+  @@index([model])
+}
+
+/// 4. Лог RAG запросов
+model RagQuery {
+  id               String   @id @default(uuid()) @db.Uuid
+  user_id          String   @db.Uuid
+  query            String   @db.Text
+  query_hash       String   @db.Text
+  embedding_cached Boolean  @default(false)
+  created_at       DateTime @default(now()) @db.Timestamp
+
+  results RagResult[]
+
+  @@index([user_id])
+  @@index([query_hash])
+  @@index([created_at])
+  @@index([query_hash, embedding_cached])
+}
+
+/// 5. Результаты retrieval
+model RagResult {
+  id           String @id @default(uuid()) @db.Uuid
+  query_id     String @db.Uuid
+  chunk_id     String @db.Uuid
+  score        Float
+  rerank_score Float?
+
+  query RagQuery      @relation(fields: [query_id], references: [id], onDelete: Cascade)
+  chunk DocumentChunk @relation(fields: [chunk_id], references: [id], onDelete: Cascade)
+
+  @@index([query_id])
+  @@index([chunk_id])
+  @@index([score])
+}
+
+/// 6. Выполнение агента (reasoning loop)
+model AgentRun {
+  id         String   @id @default(uuid()) @db.Uuid
+  user_id    String   @db.Uuid
+  status     String   @db.Text // pending, running, completed, failed
+  plan       Json?    @db.Json
+  result     Json?    @db.Json
+  created_at DateTime @default(now()) @db.Timestamp
+
+  steps AgentStep[]
+
+  @@index([user_id])
+  @@index([status])
+  @@index([created_at])
+}
+
+/// 7. Шаги агента (для дебага)
+model AgentStep {
+  id         String   @id @default(uuid()) @db.Uuid
+  run_id     String   @db.Uuid
+  step_type  String   @db.Text // plan, search, generate, validate
+  input      Json?    @db.Json
+  output     Json?    @db.Json
+  latency_ms Int
+  created_at DateTime @default(now()) @db.Timestamp
+
+  run AgentRun @relation(fields: [run_id], references: [id], onDelete: Cascade)
+
+  @@index([run_id])
+  @@index([step_type])
+  @@index([created_at])
+}
+
+/// 8. Сессии пользователей
+model Session {
+  id         String    @id @default(uuid()) @db.Uuid
+  user_id    String    @db.Uuid
+  started_at DateTime  @default(now()) @db.Timestamp
+  ended_at   DateTime?
+
+  @@index([user_id])
+  @@index([started_at])
+}

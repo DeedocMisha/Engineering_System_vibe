@@ -1,0 +1,13 @@
+логируют/кэшируют ДО и ПОСЛЕ
+
+1. Observability → определяет, ЧТО логировать (каждый шаг пайплайна) трассирока кажд шага
+2. Logging AI calls → логировать embedding и rerank вызовы НЕ СДЕЛАНО!!!
+4. Monitoring (Prometheus) → latency, error rate, cache hit ratio
+5. Retry strategies → логировать количество ретраев на embedding/rerank
+6. Guardrails (factual) → логировать результат проверки ответа против retrieved chunks
+ включая мониторинг нагрузки (Prometheus + Grafana).
+
+
+1) Файл tracing.ts (инициализация трейсинга)
+2) сдеЛАТЬ ЧТОБЫ ПРИ СЛОМАНИИ ПОДКЛ БЫЛА ЕЩЕ 1 ПОПЫТКА ВОССТАНОВИТЬ СОЕДИНЕНИЕ
+3) СДЕЛАТЬ

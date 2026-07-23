@@ -1,0 +1,6 @@
+DB/
+DBdw/
+node_modules/
+uploads/
+.generated/
+*.log

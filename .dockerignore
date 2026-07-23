@@ -1,0 +1,30 @@
+# PostgreSQL data - никогда не коммитить!
+DB/
+DBdw/
+
+# Node modules & dependencies
+node_modules/
+npm-debug.log
+.npmrc
+
+# Runtime & uploads
+uploads/
+generated/
+*.log
+
+# Environment & secrets
+.env
+.env.local
+.npmrc
+.DS_Store
+
+# Build outputs
+dist/
+*.js
+*.js.map
+*.d.ts
+
+# IDE
+.idea/
+.vscode/
+*.swp

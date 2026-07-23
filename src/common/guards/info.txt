@@ -1,0 +1,42 @@
+Guard — это охранник на входе. Он проверяет, можно ли пустить запрос в контроллер. Если нет — запрос даже не начнет обрабатываться.
+
+🔧 Как это работает под капотом
+text
+Запрос пришел → GUARD (проверяет) →
+  ├─ false → возвращает 403/401 (даже не заходит в контроллер)
+  └─ true → идет в контроллер → обрабатывает → возвращает ответ
+
+// common/guards/auth.guard.ts
+import { Injectable, CanActivate, ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
+
+@Injectable()
+export class AuthGuard implements CanActivate {
+  constructor(private reflector: Reflector) {}
+
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    // 1. Проверяем, может быть эндпоинт публичный?
+    const isPublic = this.reflector.get(IS_PUBLIC_KEY, context.getHandler());
+    if (isPublic) {
+      return true; // Пропускаем без проверки
+    }
+
+    // 2. Достаем токен из заголовка
+    const request = context.switchToHttp().getRequest();
+    const token = request.headers.authorization?.replace('Bearer ', '');
+
+    if (!token) {
+      throw new UnauthorizedException('Нет токена');
+    }
+
+    // 3. Проверяем токен (например, через JWT)
+    try {
+      const user = await this.jwtService.verify(token);
+      request.user = user; // Сохраняем пользователя в request
+      return true;
+    } catch (error) {
+      throw new UnauthorizedException('Неверный токен');
+    }
+  }
+}
